@@ -4,6 +4,7 @@ from sqlalchemy import (
     BigInteger,
     CheckConstraint,
     DateTime,
+    Identity,
     Integer,
     SmallInteger,
     String,
@@ -28,8 +29,10 @@ class Plan(Base):
     # (a handful of rows, ever), unlike tenants/api_keys/invoices which
     # use UUID. Keeping this narrow keeps every FK that references it
     # (tenants.plan_id) narrow too.
+    # GENERATED ALWAYS AS IDENTITY: the database owns this number, so a raw
+    # INSERT cannot accidentally supply a clashing id (unlike SERIAL).
     id: Mapped[int] = mapped_column(
-        SmallInteger, primary_key=True, autoincrement=True
+        SmallInteger, Identity(always=True), primary_key=True
     )
     name: Mapped[str] = mapped_column(String, unique=True, nullable=False)
     requests_per_day: Mapped[int] = mapped_column(Integer, nullable=False)
