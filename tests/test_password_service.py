@@ -87,3 +87,19 @@ async def test_unknown_and_known_accounts_both_do_exactly_one_full_verification(
 
     # Same amount of work on both paths is what keeps login timing uniform.
     assert calls == [password_service._dummy_hash, h]
+
+
+async def test_corrupt_stored_hash_still_costs_a_full_verification(monkeypatch):
+    # Otherwise an account with a damaged hash would answer instantly and
+    # reveal that the email exists.
+    seen = []
+    real = password_service._hasher
+
+    class Spy:
+        def verify(self, stored_hash, password):
+            seen.append(stored_hash)
+            return real.verify(stored_hash, password)
+
+    monkeypatch.setattr(password_service, "_hasher", Spy())
+    assert await password_service.verify_password_or_dummy("", "whatever") is False
+    assert seen == ["", password_service._dummy_hash]

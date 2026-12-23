@@ -31,10 +31,14 @@ def upgrade() -> None:
         op.execute(f"ALTER TABLE {table} ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY")
         # The new sequence starts at 1, which would collide with existing rows
         # (the seeded plans). Continue after the current maximum instead.
-        # is_called=false means the next value handed out is exactly max+1.
+        # Set the sequence TO the max with is_called=true, rather than to max+1:
+        # max+1 can fall outside a smallint sequence's range (max id 32767) and
+        # make setval fail, while this form lets the sequence itself report
+        # exhaustion on the next insert. An empty table starts at 1.
         op.execute(
             f"SELECT setval(pg_get_serial_sequence('{table}', 'id'), "
-            f"COALESCE((SELECT max(id) FROM {table}), 0) + 1, false)"
+            f"COALESCE((SELECT max(id) FROM {table}), 1), "
+            f"(SELECT max(id) FROM {table}) IS NOT NULL)"
         )
 
 
@@ -47,5 +51,6 @@ def downgrade() -> None:
         op.execute(f"CREATE SEQUENCE {seq} AS {seq_type} OWNED BY {table}.id")
         op.execute(f"ALTER TABLE {table} ALTER COLUMN id SET DEFAULT nextval('{seq}')")
         op.execute(
-            f"SELECT setval('{seq}', COALESCE((SELECT max(id) FROM {table}), 0) + 1, false)"
+            f"SELECT setval('{seq}', COALESCE((SELECT max(id) FROM {table}), 1), "
+            f"(SELECT max(id) FROM {table}) IS NOT NULL)"
         )

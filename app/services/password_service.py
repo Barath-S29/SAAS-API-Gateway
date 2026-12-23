@@ -11,7 +11,7 @@ import asyncio
 import secrets
 
 from argon2 import PasswordHasher
-from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
+from argon2.exceptions import InvalidHashError, VerificationError
 from starlette.concurrency import run_in_threadpool
 
 from app.core.config import settings
@@ -44,7 +44,16 @@ async def verify_password(stored_hash: str, password: str) -> bool:
 def _verify_sync(stored_hash: str, password: str) -> bool:
     try:
         return _hasher.verify(stored_hash, password)
-    except (VerifyMismatchError, VerificationError, InvalidHashError):
+    except InvalidHashError:
+        # A corrupt or empty stored hash would otherwise fail instantly, and
+        # that speed difference would reveal the account exists. Spend the
+        # same time a normal check costs, then fail closed.
+        try:
+            _hasher.verify(_dummy_hash, password)
+        except VerificationError:
+            pass
+        return False
+    except VerificationError:  # includes VerifyMismatchError (wrong password)
         return False
 
 
