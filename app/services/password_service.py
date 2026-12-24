@@ -1,0 +1,70 @@
+"""
+Password hashing (argon2id), safe to call from async route handlers.
+
+Two problems are solved here:
+1. An argon2 hash is ~40 ms of pure CPU work. Run on the event loop it would
+   freeze every other request, so it runs in a worker thread.
+2. Each hash allocates ~64 MiB. A semaphore caps how many run at once, so a
+   burst of logins queues up instead of exhausting memory.
+"""
+import asyncio
+import secrets
+
+from argon2 import PasswordHasher
+from argon2.exceptions import InvalidHashError, VerificationError
+from starlette.concurrency import run_in_threadpool
+
+from app.core.config import settings
+
+# Explicit parameters (the library defaults, written out so a library upgrade
+# can never change them silently): 3 passes, 64 MiB, 4 lanes.
+_hasher = PasswordHasher(time_cost=3, memory_cost=65536, parallelism=4)
+
+_gate = asyncio.Semaphore(settings.password_hash_concurrency)
+
+# A real hash of a random throwaway password, made once when the app starts
+# with the SAME parameters as real hashes. Used so that logging in with an
+# unknown email costs as much time as logging in with a known one.
+_dummy_hash = _hasher.hash(secrets.token_urlsafe(16))
+
+
+async def hash_password(password: str) -> str:
+    """Return the encoded argon2id hash (salt and parameters are included)."""
+    async with _gate:
+        return await run_in_threadpool(_hasher.hash, password)
+
+
+async def verify_password(stored_hash: str, password: str) -> bool:
+    """True only if the password matches. A wrong password and a corrupt
+    stored hash both return False; neither raises to the caller."""
+    async with _gate:
+        return await run_in_threadpool(_verify_sync, stored_hash, password)
+
+
+def _verify_sync(stored_hash: str, password: str) -> bool:
+    try:
+        return _hasher.verify(stored_hash, password)
+    except InvalidHashError:
+        # A corrupt or empty stored hash would otherwise fail instantly, and
+        # that speed difference would reveal the account exists. Spend the
+        # same time a normal check costs, then fail closed.
+        try:
+            _hasher.verify(_dummy_hash, password)
+        except VerificationError:
+            pass
+        return False
+    except VerificationError:  # includes VerifyMismatchError (wrong password)
+        return False
+
+
+async def verify_password_or_dummy(stored_hash: str | None, password: str) -> bool:
+    """Verify a login attempt without revealing whether the account exists.
+
+    stored_hash is None when the email is unknown.
+    """
+    # One shared code path: both cases do exactly one full argon2 check, so
+    # response time cannot tell a known email from an unknown one.
+    hash_to_check = stored_hash if stored_hash is not None else _dummy_hash
+    matched = await verify_password(hash_to_check, password)
+    # The dummy check only burns time; its result must never count as a login.
+    return matched and stored_hash is not None

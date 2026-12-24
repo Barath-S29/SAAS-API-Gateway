@@ -27,7 +27,7 @@ if config.config_file_name is not None:
 # alembic.ini intentionally has no sqlalchemy.url of its own, so there's
 # never a chance of the migration tool and the app pointing at different
 # databases.
-config.set_main_option("sqlalchemy.url", settings.database_url)
+config.set_main_option("sqlalchemy.url", settings.database_url.get_secret_value())
 
 target_metadata = Base.metadata
 
@@ -72,6 +72,7 @@ def run_migrations_online() -> None:
         config.get_section(config.config_ini_section, {}),
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
+        connect_args={"connect_timeout": settings.db_connect_timeout_seconds},
     )
 
     with connectable.connect() as connection:

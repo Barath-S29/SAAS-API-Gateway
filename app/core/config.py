@@ -1,4 +1,11 @@
+from pathlib import Path
+
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# Anchor .env to the repository root instead of the current working directory,
+# so pytest, scripts and Alembic find it no matter where they are launched from.
+REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 class Settings(BaseSettings):
@@ -10,11 +17,33 @@ class Settings(BaseSettings):
     defines *where* config comes from, not what the values are.
     """
 
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    # hide_input_in_errors: a rejected value (e.g. a too-short real secret) must
+    # never be echoed in the validation error, which ends up in logs.
+    model_config = SettingsConfigDict(
+        env_file=REPO_ROOT / ".env", extra="ignore", hide_input_in_errors=True
+    )
 
     # Postgres connection string, e.g.:
     # postgresql+psycopg://user:password@localhost:5432/gateway
-    database_url: str
+    # SecretStr: the URL contains the DB password, so keep it out of repr()/logs.
+    database_url: SecretStr
+
+    # Fail fast instead of hanging forever when Postgres is unreachable.
+    db_connect_timeout_seconds: int = Field(default=5, gt=0)
+
+    # HS256 signing key for access tokens. No default on purpose: startup must
+    # fail if it is missing. Minimum 32 characters rejects placeholder values.
+    # SecretStr keeps it out of repr()/logs; call .get_secret_value() to use it.
+    jwt_secret_key: SecretStr = Field(min_length=32)
+    jwt_issuer: str = "saas-api-gateway"
+    jwt_audience: str = "gateway-account-api"
+    jwt_access_ttl_seconds: int = Field(default=900, gt=0)
+
+    max_active_keys_per_tenant: int = Field(default=5, gt=0)
+
+    # How many argon2 hashes may run at once. Each needs ~64 MiB, so this
+    # bounds memory use under a burst of signups/logins.
+    password_hash_concurrency: int = Field(default=2, gt=0)
 
 
 settings = Settings()

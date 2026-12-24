@@ -8,7 +8,12 @@ from app.core.config import settings
 # One engine per process. Manages a connection pool under the hood —
 # connections are reused across requests rather than opened/closed
 # per query. This is the "connection pooling" concept from the roadmap.
-engine = create_engine(settings.database_url, pool_pre_ping=True)
+engine = create_engine(
+    settings.database_url.get_secret_value(),
+    pool_pre_ping=True,
+    # libpq's connect_timeout: give up on an unreachable server instead of hanging.
+    connect_args={"connect_timeout": settings.db_connect_timeout_seconds},
+)
 
 # sessionmaker produces new Session objects bound to this engine.
 # autoflush/autocommit left at SQLAlchemy 2.0 defaults (autocommit
