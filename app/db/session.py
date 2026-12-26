@@ -11,6 +11,9 @@ from app.core.config import settings
 engine = create_engine(
     settings.database_url.get_secret_value(),
     pool_pre_ping=True,
+    # A failed INSERT's error text would otherwise list the bound values,
+    # which for signup include the password hash and the API-key hash.
+    hide_parameters=True,
     # libpq's connect_timeout: give up on an unreachable server instead of hanging.
     connect_args={"connect_timeout": settings.db_connect_timeout_seconds},
 )

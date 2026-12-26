@@ -155,3 +155,10 @@ def test_unknown_route_and_wrong_method_use_the_error_shape(client):
     assert missing.status_code == 404 and missing.json()["error"]["code"] == "not_found"
     wrong = client.get(SIGNUP)
     assert wrong.status_code == 405 and wrong.json()["error"]["code"] == "method_not_allowed"
+
+
+def test_database_errors_do_not_print_bound_values():
+    # SQLAlchemy would otherwise append "[parameters: (...)]" (password hash, key hash) to errors.
+    from app.db.session import engine
+
+    assert engine.hide_parameters is True
