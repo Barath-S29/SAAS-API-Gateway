@@ -29,3 +29,34 @@ def create_access_token(tenant_id: uuid.UUID) -> tuple[str, int]:
     }
     token = jwt.encode(claims, settings.jwt_secret_key.get_secret_value(), algorithm=ALGORITHM)
     return token, ttl
+
+
+class TokenExpired(Exception):
+    pass
+
+
+class InvalidToken(Exception):
+    pass
+
+
+def decode_access_token(token: str) -> uuid.UUID:
+    """Return the tenant id from a valid token.
+
+    PyJWT verifies the signature and algorithm first, so nothing in an
+    unsigned or tampered token is trusted, then the claims. Whether the tenant
+    still exists and is active is a database question, answered by the caller.
+    """
+    try:
+        claims = jwt.decode(
+            token,
+            settings.jwt_secret_key.get_secret_value(),
+            algorithms=[ALGORITHM],
+            issuer=settings.jwt_issuer,
+            audience=settings.jwt_audience,
+            options={"require": ["sub", "iss", "aud", "iat", "exp"]},
+        )
+        return uuid.UUID(claims["sub"])
+    except jwt.ExpiredSignatureError:
+        raise TokenExpired from None
+    except (jwt.InvalidTokenError, ValueError, TypeError, AttributeError):  # the last three: sub is not a UUID string
+        raise InvalidToken from None

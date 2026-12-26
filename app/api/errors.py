@@ -34,6 +34,7 @@ _ISSUES = {
     "string_too_long": "too long",
     "string_type": "must be a string",
     "json_invalid": "invalid JSON",
+    "uuid_parsing": "must be a valid UUID",
 }
 
 

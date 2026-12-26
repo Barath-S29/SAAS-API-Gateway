@@ -5,6 +5,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, BeforeValidator, EmailStr, Field, SecretStr
 
+from app.schemas.keys import ApiKeyCreated
+
 
 def _normalize_email(value: object) -> object:
     # Emails are stored lowercase (a CHECK constraint enforces it), so
@@ -30,15 +32,6 @@ class TenantOut(BaseModel):
     id: uuid.UUID
     email: str
     plan: str
-    created_at: datetime
-
-
-class ApiKeyCreated(BaseModel):
-    """The only response that ever contains a plaintext key."""
-
-    id: uuid.UUID
-    key: str
-    key_prefix: str
     created_at: datetime
 
 

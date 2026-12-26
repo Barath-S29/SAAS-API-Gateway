@@ -12,10 +12,11 @@ and non-goals are documented in [`docs/architecture_decisions.md`](docs/architec
 
 ## Status
 
-**Phase 2 (Database & Identity) - in progress.**
-SQLAlchemy models and the initial Alembic migration are complete and
-tested against a real Postgres instance. Auth endpoints (signup/login)
-and the gateway proxy are not yet implemented.
+**Phase 2 (Database & Identity) - complete.**
+Signup, login, access tokens (JWT) and API-key management (create, list,
+revoke) work and are tested against a real Postgres instance. The gateway
+proxy, rate limiting, caching and billing are not yet implemented.
+The identity API is specified in [`docs/api_contract_identity.md`](docs/api_contract_identity.md).
 
 ## Stack
 
@@ -43,6 +44,22 @@ alembic upgrade head                # schema + seeded Free/Pro plans
 
 If port 5432 is already in use or reserved on your machine, set `POSTGRES_PORT`
 in `.env` (for example `5433`) and use the same port in `DATABASE_URL`.
+
+## Running the API and the tests
+
+`.env` needs a `JWT_SECRET_KEY` (32+ random characters; `.env.example` shows how to generate one).
+
+```powershell
+uvicorn app.main:app --reload                 # interactive docs at http://127.0.0.1:8000/docs
+
+pip install -r requirements-dev.txt
+docker compose exec postgres psql -U gateway -d gateway -c "CREATE DATABASE gateway_test"   # once
+pytest
+```
+
+Tests run against the separate `gateway_test` database (same server and
+credentials as `.env`, different database name) and never touch your
+development data. Database tests are skipped if Postgres is not running.
 
 ## Project structure (target - V1 complete)
 

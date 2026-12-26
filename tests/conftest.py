@@ -47,6 +47,13 @@ os.environ.update(
 )
 
 
+def _require_test_database(engine) -> None:
+    # An explicit raise, not `assert`: asserts vanish under `python -O`, and this
+    # is the last guard before a fixture wipes tables.
+    if engine.url.database != TEST_DB_NAME:
+        raise RuntimeError(f"refusing to run tests against database {engine.url.database!r}")
+
+
 @pytest.fixture
 def anyio_backend():
     return "asyncio"
@@ -63,7 +70,7 @@ def db_schema():
     from app.db.session import engine
 
     # Last line of defence before any destructive fixture runs.
-    assert engine.url.database == TEST_DB_NAME
+    _require_test_database(engine)
 
     try:
         with engine.connect() as conn:
@@ -86,7 +93,7 @@ def db(db_schema):
 
     from app.db.session import SessionLocal, engine
 
-    assert engine.url.database == TEST_DB_NAME
+    _require_test_database(engine)
     with SessionLocal() as session:
         # CASCADE reaches api_keys, usage_logs and invoices (they reference tenants).
         session.execute(text("TRUNCATE tenants CASCADE"))
