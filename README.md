@@ -14,15 +14,41 @@ and non-goals are documented in [`docs/architecture_decisions.md`](docs/architec
 
 **Phase 2 (Database & Identity) - complete.**
 Signup, login, access tokens (JWT) and API-key management (create, list,
-revoke) work and are tested against a real Postgres instance. The gateway
-proxy, rate limiting, caching and billing are not yet implemented.
+revoke) work and are tested against a real Postgres instance (49 tests).
+The gateway proxy, rate limiting, caching, usage tracking and billing are
+not yet implemented; the next phase is the weather gateway endpoint.
 The identity API is specified in [`docs/api_contract_identity.md`](docs/api_contract_identity.md).
+
+### Identity API (`/api/v1`)
+
+| Method and path | Auth | Purpose |
+|---|---|---|
+| `POST /auth/signup` | none | Create a tenant on the Free plan and its first API key (shown once). `409` if the email is taken. |
+| `POST /auth/login` | none | Exchange email and password for a 15-minute access token. Every failure returns the same `401`. |
+| `POST /keys` | Bearer token | Create an API key (shown once). `409` when the active-key limit is reached. |
+| `GET /keys` | Bearer token | List the tenant's keys (prefix and status only, never the secret). |
+| `DELETE /keys/{key_id}` | Bearer token | Revoke a key. Idempotent; another tenant's key returns `404`. |
+
+Security properties that are implemented and tested:
+
+- Passwords are hashed with argon2id, off the event loop, with a cap on
+  concurrent hashes; unknown emails cost the same time as wrong passwords.
+- API keys are random, stored only as a SHA-256 hash plus a short prefix, and
+  returned exactly once. Responses carrying secrets send `Cache-Control: no-store`.
+- Access tokens are HS256 JWTs with pinned algorithm, issuer, audience and
+  required claims; the tenant's active flag is re-checked on every request.
+- Signup uniqueness and the active-key limit hold under concurrent requests
+  (database constraint and a row lock, both covered by concurrency tests).
+- Error responses share one generic shape and never echo request input.
 
 ## Stack
 
 FastAPI · SQLAlchemy 2.0 · Alembic · PostgreSQL · Redis · Celery ·
-argon2-cffi · Docker · Nginx · GitHub Actions · Pytest · Loguru ·
+argon2-cffi · PyJWT · Docker · Nginx · GitHub Actions · Pytest · Loguru ·
 Prometheus/Grafana
+
+Redis, Celery, Nginx, GitHub Actions, Loguru and Prometheus/Grafana are
+planned for later phases; Redis runs locally but is not used by the app yet.
 
 ## Getting started 
 
@@ -61,61 +87,42 @@ Tests run against the separate `gateway_test` database (same server and
 credentials as `.env`, different database name) and never touch your
 development data. Database tests are skipped if Postgres is not running.
 
-## Project structure (target - V1 complete)
+## Project structure
 
-Not everything below exists yet; this is the structure the project is
-building toward. Directories without files yet contain a `.gitkeep`.
+Files marked *(planned)* do not exist yet; the phase that adds each is in brackets.
 
 ```
 gateway/
-├── .github/
-│   └── workflows/
-│       └── ci.yml              # lint, test, build, deploy (Phase 7)
 ├── app/
-│   ├── main.py                  # FastAPI app entrypoint
-│   ├── core/
-│   │   ├── config.py            # Settings (env-driven)
-│   │   └── logging.py           # Loguru setup (Phase 8)
-│   ├── db/
-│   │   ├── base.py              # Declarative Base + naming convention
-│   │   └── session.py           # Engine, session factory, get_db()
-│   ├── models/
-│   │   ├── __init__.py
-│   │   ├── tenant.py
-│   │   ├── plan.py
-│   │   ├── api_key.py
-│   │   ├── usage_log.py
-│   │   └── invoice.py
+│   ├── main.py                  # FastAPI app, error handlers, router wiring
+│   ├── core/config.py           # Settings (env-driven, secrets as SecretStr)
+│   ├── db/                      # Declarative Base, engine, session, get_db()
+│   ├── models/                  # tenant, plan, api_key, usage_log, invoice
+│   ├── schemas/                 # request/response models (auth, keys)
 │   ├── api/
-│   │   ├── auth.py              # signup/login (Phase 2)
-│   │   ├── keys.py              # API key issuance/revocation (Phase 2)
-│   │   └── gateway.py           # weather proxy endpoint (Phase 3)
-│   ├── services/
-│   │   ├── auth_service.py      # argon2 hashing, JWT issuance (Phase 2)
-│   │   ├── rate_limiter.py      # Redis sliding-window limiter (Phase 4)
-│   │   ├── cache.py             # Redis response cache (Phase 5)
-│   │   ├── upstream.py          # OpenWeatherMap client (Phase 3)
-│   │   └── billing.py           # aggregation + invoice generation (Phase 7)
-│   └── workers/
-│       └── celery_app.py        # Celery app + Beat schedule (Phase 7)
-├── alembic/
-│   ├── env.py
-│   ├── script.py.mako
-│   └── versions/
-│       └── <hash>_initial_schema.py
-├── alembic.ini
-├── tests/
-│   ├── unit/
-│   ├── integration/
-│   └── conftest.py
+│   │   ├── auth.py              # signup, login
+│   │   ├── keys.py              # create / list / revoke API keys
+│   │   ├── deps.py              # bearer-token authentication dependency
+│   │   ├── errors.py            # one generic error shape, no input echo
+│   │   └── gateway.py           # (planned) weather proxy [Phase 3]
+│   ├── services/                # business logic: password, token, api key,
+│   │                            # auth (signup/login), key management
+│   │   ├── rate_limiter.py      # (planned) Redis sliding window [Phase 4]
+│   │   ├── cache.py             # (planned) Redis response cache [Phase 5]
+│   │   ├── upstream.py          # (planned) OpenWeatherMap client [Phase 3]
+│   │   └── billing.py           # (planned) invoices [Phase 7]
+│   └── workers/celery_app.py    # (planned) Celery + Beat [Phase 7]
+├── alembic/versions/            # 4 migrations: schema, seed plans, key prefix, identity columns
+├── tests/                       # pytest suite (runs against the gateway_test database)
 ├── docs/
-│   └── architecture-decisions.md   # locked-in V1 decisions, kept in sync with /projects memory
-├── docker-compose.yml           # Postgres + Redis (+ Celery, MinIO later) for local dev
-├── Dockerfile
-├── requirements.txt
-├── .env.example
-├── .gitignore
-└── README.md
+│   ├── architecture_decisions.md
+│   └── api_contract_identity.md
+├── docker-compose.yml           # Postgres 18 + Redis 8.6 for local development
+├── requirements.txt             # runtime dependencies (exact pins)
+├── requirements-dev.txt         # adds pytest and httpx
+├── .env.example                 # placeholders only; copy to .env
+├── Dockerfile                   # (planned) [Phase 9]
+└── .github/workflows/ci.yml     # (planned) [Phase 9]
 ```
 
 ## License
