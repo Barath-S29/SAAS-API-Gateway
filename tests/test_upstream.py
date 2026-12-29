@@ -88,6 +88,59 @@ async def test_failures_never_leak_the_credential_even_in_a_traceback():
     assert SECRET not in printed and SECRET not in repr(caught.value)
 
 
+async def test_a_slow_drip_upstream_hits_the_overall_deadline(monkeypatch):
+    import asyncio
+    import time
+
+    monkeypatch.setattr(settings, "upstream_total_timeout_seconds", 0.3)
+
+    async def drip(request):
+        await asyncio.sleep(5)  # every single step is "fast", the total is not
+        return httpx.Response(200, json=SAMPLE)
+
+    started = time.monotonic()
+    with pytest.raises(upstream.UpstreamTimeout):
+        await call(drip)
+    assert time.monotonic() - started < 2
+
+
+async def test_an_oversized_body_is_refused():
+    big = b'{"x": "' + b"a" * (upstream._MAX_BODY_BYTES + 10) + b'"}'
+    with pytest.raises(upstream.UpstreamError):
+        await call(lambda request: httpx.Response(200, content=big))
+
+
+async def test_non_finite_numbers_in_the_body_are_refused():
+    with pytest.raises(upstream.UpstreamError):
+        await call(lambda request: httpx.Response(200, content=b'{"main": {"temp": NaN}}'))
+
+
+@pytest.mark.parametrize("error", [httpx.StreamError("s"), httpx.InvalidURL("u")])
+async def test_less_common_http_library_errors_are_still_upstream_errors(error):
+    def handler(request):
+        raise error
+
+    with pytest.raises(upstream.UpstreamError):
+        await call(handler)
+
+
+@pytest.mark.parametrize("error", [httpx.ConnectError("x"), httpx.ReadTimeout("x")])
+async def test_no_exception_chain_is_attached(error):
+    # The original httpx error text contains the full URL, credential included.
+    def handler(request):
+        raise error
+
+    with pytest.raises((upstream.UpstreamError, upstream.UpstreamTimeout)) as caught:
+        await call(handler)
+    assert caught.value.__context__ is None and caught.value.__cause__ is None
+
+
+async def test_nothing_is_logged_with_the_credential_even_at_debug(caplog):
+    caplog.set_level(logging.DEBUG)
+    await call(lambda request: httpx.Response(200, json=SAMPLE))
+    assert SECRET not in caplog.text
+
+
 def test_the_client_uses_the_contract_timeouts_and_never_follows_redirects():
     client = upstream.build_client()
     assert client.timeout.connect == settings.upstream_connect_timeout_seconds == 2
@@ -95,6 +148,7 @@ def test_the_client_uses_the_contract_timeouts_and_never_follows_redirects():
     assert client.follow_redirects is False
 
 
-def test_the_http_library_cannot_log_request_urls_at_info():
-    # httpx logs full URLs (credential included) at INFO.
-    assert logging.getLogger("httpx").getEffectiveLevel() >= logging.WARNING
+@pytest.mark.parametrize("name", ["httpx", "httpcore"])
+def test_the_http_libraries_cannot_log_request_details_at_info(name):
+    # They log full URLs (credential included) at INFO and below.
+    assert logging.getLogger(name).getEffectiveLevel() >= logging.WARNING

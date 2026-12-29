@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Anchor .env to the repository root instead of the current working directory,
@@ -45,6 +45,15 @@ class Settings(BaseSettings):
     # it is missing. SecretStr keeps it out of repr()/logs; it is only ever sent
     # to OpenWeatherMap and never appears in a response, error or log line.
     openweather_api_key: SecretStr = Field(min_length=1)
+
+    @field_validator("openweather_api_key")
+    @classmethod
+    def _not_the_placeholder(cls, value: SecretStr) -> SecretStr:
+        # Copying .env.example without editing it would otherwise start fine and
+        # then fail every request; better to refuse to start.
+        if value.get_secret_value() == "CHANGE_ME":
+            raise ValueError("set a real OPENWEATHER_API_KEY")
+        return value
     # Per the gateway contract: 2 s to connect, 5 s for the whole call.
     upstream_connect_timeout_seconds: float = Field(default=2, gt=0)
     upstream_total_timeout_seconds: float = Field(default=5, gt=0)

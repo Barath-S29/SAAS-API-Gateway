@@ -47,3 +47,16 @@ def test_rejected_secret_is_not_echoed_in_the_error():
 def test_database_url_password_is_hidden_in_repr():
     s = make(jwt_secret_key="s" * 40)
     assert "u:p@" not in repr(s)
+
+
+def test_openweather_key_is_required_and_the_example_placeholder_is_refused(monkeypatch):
+    monkeypatch.delenv("OPENWEATHER_API_KEY")
+    with pytest.raises(ValidationError):
+        make(jwt_secret_key="s" * 40)
+    with pytest.raises(ValidationError):
+        make(jwt_secret_key="s" * 40, openweather_api_key="CHANGE_ME")
+
+
+def test_openweather_key_is_hidden_in_repr():
+    s = make(jwt_secret_key="s" * 40, openweather_api_key="ow-not-real-value")
+    assert "ow-not-real-value" not in repr(s)
