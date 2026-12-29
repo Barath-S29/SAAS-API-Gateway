@@ -9,6 +9,7 @@ Two problems are solved here:
 """
 import asyncio
 import secrets
+from contextlib import asynccontextmanager
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
@@ -33,6 +34,34 @@ def _gate() -> asyncio.Semaphore:
         _gate_state = (loop, asyncio.Semaphore(settings.password_hash_concurrency))
     return _gate_state[1]
 
+
+class HashQueueFull(Exception):
+    """Too many requests are already waiting for a hash slot."""
+
+
+# Requests running or waiting for a slot. Plain int is safe: the event loop is
+# single-threaded and there is no await between the check and the increment.
+_pending = 0
+
+
+@asynccontextmanager
+async def _hash_slot():
+    """Hold a hash slot, or refuse immediately when the waiting line is too long.
+
+    Refusing early is the point: a flood of logins must not build an unbounded
+    queue that makes every legitimate login wait behind it.
+    """
+    global _pending
+    if _pending >= settings.password_hash_concurrency + settings.password_hash_max_queue:
+        raise HashQueueFull
+    _pending += 1
+    try:
+        async with _gate():
+            yield
+    finally:
+        _pending -= 1
+
+
 # A real hash of a random throwaway password, made once when the app starts
 # with the SAME parameters as real hashes. Used so that logging in with an
 # unknown email costs as much time as logging in with a known one.
@@ -41,14 +70,14 @@ _dummy_hash = _hasher.hash(secrets.token_urlsafe(16))
 
 async def hash_password(password: str) -> str:
     """Return the encoded argon2id hash (salt and parameters are included)."""
-    async with _gate():
+    async with _hash_slot():
         return await run_in_threadpool(_hasher.hash, password)
 
 
 async def verify_password(stored_hash: str, password: str) -> bool:
     """True only if the password matches. A wrong password and a corrupt
     stored hash both return False; neither raises to the caller."""
-    async with _gate():
+    async with _hash_slot():
         return await run_in_threadpool(_verify_sync, stored_hash, password)
 
 

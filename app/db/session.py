@@ -11,6 +11,12 @@ from app.core.config import settings
 engine = create_engine(
     settings.database_url.get_secret_value(),
     pool_pre_ping=True,
+    # Pool limits are explicit so the worst case is known: at most
+    # pool_size + max_overflow connections per process, and a request that cannot
+    # get one within pool_timeout fails fast (mapped to 503) instead of hanging.
+    pool_size=settings.db_pool_size,
+    max_overflow=settings.db_max_overflow,
+    pool_timeout=settings.db_pool_timeout_seconds,
     # A failed INSERT's error text would otherwise list the bound values,
     # which for signup include the password hash and the API-key hash.
     hide_parameters=True,

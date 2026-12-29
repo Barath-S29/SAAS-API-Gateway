@@ -66,5 +66,15 @@ async def http_error_handler(request: Request, exc: StarletteHTTPException) -> J
     return JSONResponse(_body(code, message), status_code=exc.status_code, headers=exc.headers)
 
 
+async def overloaded_handler(request: Request, exc: Exception) -> JSONResponse:
+    """Registered for every 'too busy right now' failure (hash queue full, DB pool
+    exhausted, row lock timeout). The cause is deliberately not revealed."""
+    return JSONResponse(
+        _body("service_unavailable", "Service temporarily unavailable, retry shortly"),
+        status_code=503,
+        headers={"Retry-After": "1"},
+    )
+
+
 async def unhandled_error_handler(request: Request, exc: Exception) -> JSONResponse:
     return JSONResponse(_body("internal_error", "Internal server error"), status_code=500)

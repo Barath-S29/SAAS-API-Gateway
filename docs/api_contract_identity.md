@@ -27,6 +27,11 @@ Gateway (weather) endpoints get their own contract in Phase 3.
   `issue` text never echoes submitted values. A `request_id` field is added
   when the logging foundation lands (additive, non-breaking).
 - `401` responses include `WWW-Authenticate: Bearer`.
+- Any endpoint may answer `503 service_unavailable` with `Retry-After: 1` when
+  the service is briefly overloaded (password-hash queue full, no free database
+  connection, or the key-creation lock not granted in time). The body is the
+  standard error shape and never names the cause. Clients should retry shortly.
+  (Added 2026-12-29, approved by the developer.)
 - No stack traces, SQL, or internal identifiers in any error.
 
 ## Endpoints
