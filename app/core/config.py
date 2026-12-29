@@ -41,6 +41,14 @@ class Settings(BaseSettings):
 
     max_active_keys_per_tenant: int = Field(default=5, gt=0)
 
+    # The ONE shared OpenWeatherMap credential. No default: startup must fail if
+    # it is missing. SecretStr keeps it out of repr()/logs; it is only ever sent
+    # to OpenWeatherMap and never appears in a response, error or log line.
+    openweather_api_key: SecretStr = Field(min_length=1)
+    # Per the gateway contract: 2 s to connect, 5 s for the whole call.
+    upstream_connect_timeout_seconds: float = Field(default=2, gt=0)
+    upstream_total_timeout_seconds: float = Field(default=5, gt=0)
+
     # How many argon2 hashes may run at once. Each needs ~64 MiB, so this
     # bounds memory use under a burst of signups/logins.
     password_hash_concurrency: int = Field(default=2, gt=0)
