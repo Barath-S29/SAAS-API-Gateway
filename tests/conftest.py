@@ -10,6 +10,9 @@ from sqlalchemy.engine import make_url
 # environment must exist before any test module imports the app.
 # These are throwaway values generated per run; nothing here is a real secret.
 os.environ["JWT_SECRET_KEY"] = secrets.token_urlsafe(48)
+# A fake upstream credential: tests must never be able to authenticate to the
+# real OpenWeatherMap, even by accident (they use a mock transport anyway).
+os.environ["OPENWEATHER_API_KEY"] = "test-openweather-key-not-real"
 
 TEST_DB_NAME = "gateway_test"
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -43,6 +46,8 @@ os.environ.update(
         "MAX_ACTIVE_KEYS_PER_TENANT": "5",
         "PASSWORD_HASH_CONCURRENCY": "2",
         "DB_CONNECT_TIMEOUT_SECONDS": "5",
+        "UPSTREAM_CONNECT_TIMEOUT_SECONDS": "2",
+        "UPSTREAM_TOTAL_TIMEOUT_SECONDS": "5",
     }
 )
 

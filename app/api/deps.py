@@ -1,13 +1,14 @@
-"""Authentication for account-management endpoints (access token, not API key)."""
+"""Authentication dependencies: access token for account management, API key for the gateway."""
 from typing import Annotated
 
 from fastapi import Depends
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from app.api.errors import ApiError
 from app.db.session import get_db
 from app.models import Tenant
+from app.services.gateway_auth_service import GatewayCaller, resolve_api_key
 from app.services.token_service import InvalidToken, TokenExpired, decode_access_token
 
 # auto_error=False: FastAPI's built-in failure is a 403 with its own body; the
@@ -47,3 +48,26 @@ def get_current_tenant(
 
 
 CurrentTenant = Annotated[Tenant, Depends(get_current_tenant)]
+
+
+# ---- gateway authentication (API key, never an access token) ----------------
+
+# auto_error=False for the same reason as above: the contract's own 401 body.
+_api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
+
+
+def get_gateway_caller(
+    presented: Annotated[str | None, Depends(_api_key_header)],
+    db: Annotated[Session, Depends(get_db)],
+) -> GatewayCaller:
+    """Authenticate a gateway call. Missing, malformed, unknown and revoked keys
+    all give the same 401, so a caller learns nothing about which keys exist."""
+    caller = resolve_api_key(db, presented) if presented else None
+    if caller is None:
+        raise ApiError(401, "invalid_api_key", "Invalid or missing API key")
+    if not caller.tenant_is_active:
+        raise ApiError(403, "account_disabled", "Account is disabled")
+    return caller
+
+
+GatewayCallerDep = Annotated[GatewayCaller, Depends(get_gateway_caller)]

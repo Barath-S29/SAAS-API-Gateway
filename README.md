@@ -12,12 +12,25 @@ and non-goals are documented in [`docs/architecture_decisions.md`](docs/architec
 
 ## Status
 
-**Phase 2 (Database & Identity) - complete.**
-Signup, login, access tokens (JWT) and API-key management (create, list,
-revoke) work and are tested against a real Postgres instance (49 tests).
-The gateway proxy, rate limiting, caching, usage tracking and billing are
-not yet implemented; the next phase is the weather gateway endpoint.
-The identity API is specified in [`docs/api_contract_identity.md`](docs/api_contract_identity.md).
+**Phase 3 (first gateway request) - in progress.**
+Identity (Phase 2) is complete: signup, login, access tokens (JWT) and
+API-key management. The weather endpoint now works end to end: it
+authenticates an API key, validates the request and calls OpenWeatherMap.
+Rate limiting, caching, usage tracking and billing are not yet implemented,
+so for now every request is a cache miss and nothing is counted or billed.
+Both APIs are specified before they are built:
+[`docs/api_contract_identity.md`](docs/api_contract_identity.md) and
+[`docs/api_contract_gateway.md`](docs/api_contract_gateway.md).
+
+### Gateway API (`/api/v1`)
+
+| Method and path | Auth | Purpose |
+|---|---|---|
+| `GET /weather?lat=&lon=&units=` | `X-API-Key` header | Current weather for a coordinate. `units` is `metric` (default), `imperial` or `standard`. |
+
+Errors: `401` bad or missing key, `403` deactivated account, `422` bad
+parameters, `502`/`504` the weather provider failed or timed out. Failures
+never reveal provider details, and the provider credential never leaves the server.
 
 ### Identity API (`/api/v1`)
 
@@ -73,7 +86,10 @@ in `.env` (for example `5433`) and use the same port in `DATABASE_URL`.
 
 ## Running the API and the tests
 
-`.env` needs a `JWT_SECRET_KEY` (32+ random characters; `.env.example` shows how to generate one).
+`.env` needs a `JWT_SECRET_KEY` (32+ random characters; `.env.example` shows how to generate one)
+and an `OPENWEATHER_API_KEY` from your own [OpenWeatherMap](https://openweathermap.org/api)
+account (a new key can take up to two hours to activate). Tests use a fake
+upstream and never need a real key.
 
 ```powershell
 uvicorn app.main:app --reload                 # interactive docs at http://127.0.0.1:8000/docs
@@ -102,24 +118,25 @@ gateway/
 │   ├── api/
 │   │   ├── auth.py              # signup, login
 │   │   ├── keys.py              # create / list / revoke API keys
-│   │   ├── deps.py              # bearer-token authentication dependency
+│   │   ├── deps.py              # authentication: bearer token and X-API-Key
 │   │   ├── errors.py            # one generic error shape, no input echo
-│   │   └── gateway.py           # (planned) weather proxy [Phase 3]
+│   │   └── gateway.py           # GET /weather
 │   ├── services/                # business logic: password, token, api key,
-│   │                            # auth (signup/login), key management
+│   │                            # auth (signup/login), key management,
+│   │                            # gateway key lookup, OpenWeatherMap client
 │   │   ├── rate_limiter.py      # (planned) Redis sliding window [Phase 4]
 │   │   ├── cache.py             # (planned) Redis response cache [Phase 5]
-│   │   ├── upstream.py          # (planned) OpenWeatherMap client [Phase 3]
 │   │   └── billing.py           # (planned) invoices [Phase 7]
 │   └── workers/celery_app.py    # (planned) Celery + Beat [Phase 7]
 ├── alembic/versions/            # 4 migrations: schema, seed plans, key prefix, identity columns
 ├── tests/                       # pytest suite (runs against the gateway_test database)
 ├── docs/
 │   ├── architecture_decisions.md
-│   └── api_contract_identity.md
+│   ├── api_contract_identity.md
+│   └── api_contract_gateway.md
 ├── docker-compose.yml           # Postgres 18 + Redis 8.6 for local development
 ├── requirements.txt             # runtime dependencies (exact pins)
-├── requirements-dev.txt         # adds pytest and httpx
+├── requirements-dev.txt         # adds pytest
 ├── .env.example                 # placeholders only; copy to .env
 ├── Dockerfile                   # (planned) [Phase 9]
 └── .github/workflows/ci.yml     # (planned) [Phase 9]

@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Anchor .env to the repository root instead of the current working directory,
@@ -40,6 +40,26 @@ class Settings(BaseSettings):
     jwt_access_ttl_seconds: int = Field(default=900, gt=0)
 
     max_active_keys_per_tenant: int = Field(default=5, gt=0)
+
+    # The ONE shared OpenWeatherMap credential. No default: startup must fail if
+    # it is missing. SecretStr keeps it out of repr()/logs; it is only ever sent
+    # to OpenWeatherMap and never appears in a response, error or log line.
+    openweather_api_key: SecretStr = Field(min_length=1)
+
+    @field_validator("openweather_api_key")
+    @classmethod
+    def _not_the_placeholder(cls, value: SecretStr) -> SecretStr:
+        # Copying .env.example without editing it, or leaving the value blank,
+        # would otherwise start fine and then fail every request; better to
+        # refuse to start. Surrounding whitespace and case are ignored, and the
+        # stripped value is what gets used, so stray spaces never reach OpenWeather.
+        cleaned = value.get_secret_value().strip()
+        if not cleaned or cleaned.casefold() == "change_me":
+            raise ValueError("set a real OPENWEATHER_API_KEY")
+        return SecretStr(cleaned)
+    # Per the gateway contract: 2 s to connect, 5 s for the whole call.
+    upstream_connect_timeout_seconds: float = Field(default=2, gt=0)
+    upstream_total_timeout_seconds: float = Field(default=5, gt=0)
 
     # How many argon2 hashes may run at once. Each needs ~64 MiB, so this
     # bounds memory use under a burst of signups/logins.

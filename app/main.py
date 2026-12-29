@@ -1,8 +1,10 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app.api import auth, keys
+from app.api import auth, gateway, keys
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 
 from app.api.errors import (
@@ -15,8 +17,17 @@ from app.api.errors import (
 )
 from app.services.key_service import LockTimeout
 from app.services.password_service import HashQueueFull
+from app.services.upstream import build_client
 
-app = FastAPI(title="SaaS API Gateway")
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # One upstream client for the whole process, so connections are reused.
+    app.state.http = build_client()
+    yield
+    await app.state.http.aclose()
+
+
+app = FastAPI(title="SaaS API Gateway", lifespan=lifespan)
 
 # Replace FastAPI's default error bodies so every failure has the contract's shape.
 app.add_exception_handler(ApiError, api_error_handler)
@@ -30,3 +41,4 @@ for overload in (HashQueueFull, PoolTimeout, LockTimeout):
 
 app.include_router(auth.router, prefix="/api/v1")
 app.include_router(keys.router, prefix="/api/v1")
+app.include_router(gateway.router, prefix="/api/v1")
