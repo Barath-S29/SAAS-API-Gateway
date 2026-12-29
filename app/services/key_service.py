@@ -1,7 +1,8 @@
 """API-key management. Every query is scoped by tenant_id: a tenant can only ever touch its own keys."""
 import uuid
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, text, update
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.models import ApiKey, Tenant
@@ -16,16 +17,38 @@ class AccountDisabled(Exception):
     pass
 
 
-def create_key(db: Session, tenant_id: uuid.UUID, key: NewApiKey, max_active: int) -> ApiKey:
+class LockTimeout(Exception):
+    """The tenant-row lock was not granted in time (many simultaneous creations)."""
+
+
+_LOCK_NOT_AVAILABLE = "55P03"  # Postgres SQLSTATE raised when lock_timeout expires
+
+
+def create_key(
+    db: Session, tenant_id: uuid.UUID, key: NewApiKey, max_active: int, lock_timeout_seconds: int
+) -> ApiKey:
     """Insert a key unless the tenant already has max_active active ones.
 
     The tenant row is locked BEFORE counting. Without the lock, ten simultaneous
     requests would all count 4, all pass the check, and all insert. With it, the
     second request waits until the first commits, then counts 5 and is refused.
+
+    The wait is bounded: a tenant hammering this endpoint queues its own requests
+    on one row lock, and each queued request holds a pooled DB connection. After
+    lock_timeout the request gives up, so it cannot starve other tenants.
     """
-    is_active = db.execute(
-        select(Tenant.is_active).where(Tenant.id == tenant_id).with_for_update()
-    ).scalar_one()
+    # set_config(..., true) is SET LOCAL with a bound parameter: it lasts only for
+    # this transaction, so the pooled connection is not left with a changed setting.
+    db.execute(text("SELECT set_config('lock_timeout', :ms, true)"), {"ms": str(lock_timeout_seconds * 1000)})
+    try:
+        is_active = db.execute(
+            select(Tenant.is_active).where(Tenant.id == tenant_id).with_for_update()
+        ).scalar_one()
+    except OperationalError as exc:
+        db.rollback()
+        if getattr(exc.orig, "sqlstate", None) == _LOCK_NOT_AVAILABLE:
+            raise LockTimeout from None
+        raise
     if not is_active:  # deactivated after the token was checked
         db.rollback()
         raise AccountDisabled

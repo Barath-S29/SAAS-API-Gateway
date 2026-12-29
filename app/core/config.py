@@ -44,6 +44,17 @@ class Settings(BaseSettings):
     # How many argon2 hashes may run at once. Each needs ~64 MiB, so this
     # bounds memory use under a burst of signups/logins.
     password_hash_concurrency: int = Field(default=2, gt=0)
+    # How many more requests may WAIT for a hash slot. Beyond this, signup and
+    # login answer 503 at once instead of queuing without limit.
+    password_hash_max_queue: int = Field(default=20, gt=0)
+
+    # Connection pool. Waiting for a free connection is capped, so an overloaded
+    # database produces a quick 503 rather than requests stuck for 30 s.
+    db_pool_size: int = Field(default=10, gt=0)
+    db_max_overflow: int = Field(default=10, ge=0)
+    db_pool_timeout_seconds: int = Field(default=5, gt=0)
+    # Longest a key-creation request waits for the tenant-row lock.
+    db_lock_timeout_seconds: int = Field(default=3, gt=0)
 
 
 settings = Settings()
