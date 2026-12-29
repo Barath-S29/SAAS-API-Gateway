@@ -49,11 +49,14 @@ class Settings(BaseSettings):
     @field_validator("openweather_api_key")
     @classmethod
     def _not_the_placeholder(cls, value: SecretStr) -> SecretStr:
-        # Copying .env.example without editing it would otherwise start fine and
-        # then fail every request; better to refuse to start.
-        if value.get_secret_value() == "CHANGE_ME":
+        # Copying .env.example without editing it, or leaving the value blank,
+        # would otherwise start fine and then fail every request; better to
+        # refuse to start. Surrounding whitespace and case are ignored, and the
+        # stripped value is what gets used, so stray spaces never reach OpenWeather.
+        cleaned = value.get_secret_value().strip()
+        if not cleaned or cleaned.casefold() == "change_me":
             raise ValueError("set a real OPENWEATHER_API_KEY")
-        return value
+        return SecretStr(cleaned)
     # Per the gateway contract: 2 s to connect, 5 s for the whole call.
     upstream_connect_timeout_seconds: float = Field(default=2, gt=0)
     upstream_total_timeout_seconds: float = Field(default=5, gt=0)

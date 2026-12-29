@@ -152,3 +152,38 @@ def test_the_client_uses_the_contract_timeouts_and_never_follows_redirects():
 def test_the_http_libraries_cannot_log_request_details_at_info(name):
     # They log full URLs (credential included) at INFO and below.
     assert logging.getLogger(name).getEffectiveLevel() >= logging.WARNING
+
+
+# ---- hostile or malformed upstream bodies (Graphify review of PR #15) --------
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"[" * 900_000,  # deep nesting: json raises RecursionError, which is not a ValueError
+        b'{"v": 1e999}',  # overflows to infinity without ever hitting the NaN/Infinity tokens
+        b'{"a": {"b": [1, -1e999]}}',  # the same, nested
+        b'{"v": 1' + b"0" * 5000 + b"}",  # integer too long to convert
+    ],
+)
+async def test_hostile_bodies_are_upstream_errors_not_crashes(content):
+    with pytest.raises(upstream.UpstreamError):
+        await call(lambda request: httpx.Response(200, content=content))
+
+
+async def test_ordinary_numbers_still_pass():
+    body = b'{"temp": 12.5, "big": 1e300, "tiny": 1e-300, "n": 7, "neg": -0.0}'
+    assert (await call(lambda request: httpx.Response(200, content=body)))["n"] == 7
+
+
+async def test_a_body_in_many_tiny_chunks_is_read_in_linear_time():
+    import time
+
+    async def chunks():
+        for _ in range(150_000):
+            yield b"x"
+
+    # Real upstreams do not do this, but a hostile one can. The cost must stay small.
+    started = time.monotonic()
+    with pytest.raises(upstream.UpstreamError):  # not JSON, so refused after reading
+        await call(lambda request: httpx.Response(200, content=chunks()))
+    assert time.monotonic() - started < 1.0

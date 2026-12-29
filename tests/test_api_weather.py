@@ -167,6 +167,15 @@ def test_upstream_failures_are_a_generic_502(client, fake, key, status):
     assert "provider detail" not in res.text
 
 
+@pytest.mark.parametrize("content", [b'{"v": 1e999}', b"[" * 900_000])
+def test_hostile_upstream_numbers_and_nesting_are_502_not_500(client, fake, key, content):
+    # Through the real endpoint: the failure used to surface while serializing the reply.
+    fake.respond = lambda request: httpx.Response(200, content=content)
+    res = get(client, key, lat=1, lon=2)
+    assert res.status_code == 502
+    assert res.json()["error"]["code"] == "upstream_error"
+
+
 def test_an_unreadable_upstream_body_is_502(client, fake, key):
     fake.respond = lambda request: httpx.Response(200, content=b"<html>oops</html>")
     assert get(client, key, lat=1, lon=2).status_code == 502

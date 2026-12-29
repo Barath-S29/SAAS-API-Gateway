@@ -7,6 +7,7 @@ so no exception raised here may include it, or carry one that does.
 import asyncio
 import json
 import logging
+import math
 
 import httpx
 
@@ -52,8 +53,17 @@ def build_client(transport: httpx.AsyncBaseTransport | None = None) -> httpx.Asy
 
 
 def _reject_non_finite(constant: str):
-    # json accepts NaN/Infinity by default, but they cannot be sent back as valid JSON.
+    # json accepts the tokens NaN/Infinity by default, but they cannot be sent back as valid JSON.
     raise ValueError(constant)
+
+
+def _finite_float(text: str) -> float:
+    # A literal like 1e999 never reaches the hook above: float() silently turns it
+    # into infinity, which would only fail later, while building our response.
+    value = float(text)
+    if not math.isfinite(value):
+        raise ValueError(text)
+    return value
 
 
 async def _get_body(client: httpx.AsyncClient, lat: float, lon: float, units: str) -> bytes:
@@ -61,12 +71,13 @@ async def _get_body(client: httpx.AsyncClient, lat: float, lon: float, units: st
     async with client.stream("GET", OPENWEATHER_CURRENT_URL, params=params) as response:
         if response.status_code != 200:
             raise UpstreamError(response.status_code)
-        body = b""
+        # bytearray grows in place; `bytes +=` would copy the whole buffer per chunk.
+        body = bytearray()
         async for chunk in response.aiter_bytes():
             body += chunk
             if len(body) > _MAX_BODY_BYTES:
                 raise UpstreamError(response.status_code)
-        return body
+        return bytes(body)
 
 
 async def fetch_current_weather(client: httpx.AsyncClient, lat: float, lon: float, units: str) -> dict:
@@ -98,8 +109,8 @@ async def fetch_current_weather(client: httpx.AsyncClient, lat: float, lon: floa
         raise failure
 
     try:
-        parsed = json.loads(body, parse_constant=_reject_non_finite)
-    except ValueError:
+        parsed = json.loads(body, parse_constant=_reject_non_finite, parse_float=_finite_float)
+    except (ValueError, RecursionError):  # RecursionError: absurdly deep nesting; not a ValueError
         parsed = None
     if not isinstance(parsed, dict):
         failure = UpstreamError(200)

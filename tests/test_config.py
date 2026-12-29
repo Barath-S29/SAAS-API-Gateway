@@ -60,3 +60,14 @@ def test_openweather_key_is_required_and_the_example_placeholder_is_refused(monk
 def test_openweather_key_is_hidden_in_repr():
     s = make(jwt_secret_key="s" * 40, openweather_api_key="ow-not-real-value")
     assert "ow-not-real-value" not in repr(s)
+
+
+@pytest.mark.parametrize("value", ["CHANGE_ME", " CHANGE_ME", "change_me", "Change_Me ", "   ", "\t"])
+def test_placeholder_and_blank_openweather_keys_are_refused(value):
+    with pytest.raises(ValidationError):
+        make(jwt_secret_key="s" * 40, openweather_api_key=value)
+
+
+def test_openweather_key_is_stored_without_surrounding_whitespace():
+    s = make(jwt_secret_key="s" * 40, openweather_api_key="  real-looking-key \n")
+    assert s.openweather_api_key.get_secret_value() == "real-looking-key"
