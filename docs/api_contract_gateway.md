@@ -1,11 +1,11 @@
 # Gateway API Contract (V1)
 
-**Status: DRAFT, awaiting approval.** Written before the code, like the
+**Status: APPROVED by the developer on 2026-12-29, including every [PROPOSED] default below.** Written before the code, like the
 [identity contract](api_contract_identity.md). Once approved, a change is
 explained, approved, and made here first.
 
 Items tagged **[DECIDED]** were chosen by the developer. Items tagged
-**[PROPOSED]** are suggested defaults to review. Items tagged **[VERIFY]**
+**[PROPOSED]** were suggested defaults, now approved as written. Items tagged **[VERIFY]**
 must be checked against OpenWeather's official documentation before use.
 
 ## Conventions
