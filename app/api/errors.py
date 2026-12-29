@@ -35,6 +35,11 @@ _ISSUES = {
     "string_type": "must be a string",
     "json_invalid": "invalid JSON",
     "uuid_parsing": "must be a valid UUID",
+    "float_parsing": "must be a number",
+    "greater_than_equal": "out of range",
+    "less_than_equal": "out of range",
+    "finite_number": "must be a finite number",
+    "literal_error": "not an allowed value",
 }
 
 
