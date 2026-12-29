@@ -21,12 +21,16 @@ class NewApiKey:
     key_hash: str
 
 
+def hash_api_key(key: str) -> str:
+    """The one place keys are hashed, so creation and lookup can never disagree.
+
+    The key is high-entropy, so a fast hash is correct here; slow hashing
+    (argon2) is only for human-chosen passwords.
+    """
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()
+
+
 def generate_api_key() -> NewApiKey:
-    # 32 random bytes from the OS CSPRNG. The key is high-entropy, so a fast
-    # hash is correct here; slow hashing (argon2) is only for human passwords.
+    # 32 random bytes from the OS CSPRNG.
     key = KEY_LABEL + secrets.token_urlsafe(32)
-    return NewApiKey(
-        plaintext=key,
-        prefix=key[:PREFIX_LENGTH],
-        key_hash=hashlib.sha256(key.encode("utf-8")).hexdigest(),
-    )
+    return NewApiKey(plaintext=key, prefix=key[:PREFIX_LENGTH], key_hash=hash_api_key(key))
